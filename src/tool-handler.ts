@@ -57,6 +57,13 @@ import {
   getStoriesForTaskTool,
   createTaskStoryTool
 } from './tools/story-tools.js';
+import {
+  getAttachmentsForObjectTool,
+  downloadAttachmentTool
+} from './tools/attachment-tools.js';
+import os from 'os';
+import path from 'path';
+import { expandHome } from './asana-client-wrapper.js';
 
 // List of all available tools
 const all_tools: Tool[] = [
@@ -101,6 +108,8 @@ const all_tools: Tool[] = [
   deleteSectionTool,
   addTaskToSectionTool,
   updateProjectTool,
+  getAttachmentsForObjectTool,
+  downloadAttachmentTool,
 ];
 
 // List of tools that only read Asana state
@@ -122,7 +131,10 @@ const READ_ONLY_TOOLS = [
   'asana_get_tags_for_task',
   'asana_get_tasks_for_tag',
   'asana_get_tags_for_workspace',
-  'asana_get_subtasks'
+  'asana_get_subtasks',
+  'asana_get_attachments_for_object',
+  // Writes a local file but changes nothing in Asana
+  'asana_download_attachment'
 ];
 
 // Filter tools based on READ_ONLY_MODE
@@ -688,6 +700,26 @@ export function tool_handler(asanaClient: AsanaClientWrapper): (request: CallToo
             }
             throw error;
           }
+        }
+
+        case "asana_get_attachments_for_object": {
+          const { parent, ...opts } = args;
+          const response = await asanaClient.getAttachmentsForObject(parent, opts);
+          return {
+            content: [{ type: "text", text: JSON.stringify(response) }],
+          };
+        }
+
+        case "asana_download_attachment": {
+          const { attachment_gid } = args;
+          const downloadDir = expandHome(
+            process.env.ASANA_DOWNLOAD_DIR || path.join(os.homedir(), 'Downloads', 'asana-attachments')
+          );
+          const maxMb = Number(process.env.ASANA_MAX_DOWNLOAD_MB) || 100;
+          const response = await asanaClient.downloadAttachment(attachment_gid, downloadDir, maxMb * 1024 * 1024);
+          return {
+            content: [{ type: "text", text: JSON.stringify(response) }],
+          };
         }
 
         default:

@@ -21,6 +21,9 @@ More details on MCP here:
   - The `create-task` prompt will be disabled
   - Only read operations will be available
   This is useful for testing or when you want to ensure no changes can be made to your Asana workspace.
+  Attachment downloads stay available in this mode: they write a local file but change nothing in Asana.
+- `ASANA_DOWNLOAD_DIR`: (Optional) Directory that `asana_download_attachment` saves files into. Defaults to `~/Downloads/asana-attachments`.
+- `ASANA_MAX_DOWNLOAD_MB`: (Optional) Largest attachment `asana_download_attachment` will save, in megabytes. Defaults to 100.
 
 ## Usage
 
@@ -391,6 +394,19 @@ Another example:
         * opt_fields (string): Comma-separated list of optional fields to include
         * completed_since (string): Only return tasks completed since this time (ISO 8601). Use 'now' to only return incomplete tasks.
     * Returns: List of tasks from the user's My Tasks list
+35. `asana_get_attachments_for_object`
+    * List the attachments on a task, project or project brief
+    * Required input:
+        * parent (string): The GID of the task, project or project brief
+    * Optional input:
+        * opt_fields (string): Comma-separated list of optional fields to include
+    * Returns: List of attachments with GID, name, size, host and URLs
+36. `asana_download_attachment`
+    * Download an attachment's file into `ASANA_DOWNLOAD_DIR`
+    * Required input:
+        * attachment_gid (string): The GID of the attachment
+    * Returns: The saved file's path and size. For attachments hosted outside Asana (Google Drive, Dropbox, etc.), returns their view URL instead of downloading.
+    * The destination directory comes from server config, not from the caller. File names from Asana are sanitized so they cannot escape that directory, existing files are never overwritten, and the Asana token is not sent with the download request.
 
 ## Prompts
 

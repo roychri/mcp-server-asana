@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- `asana_get_attachments_for_object` tool to list attachments on a task, project or project brief
+- `asana_download_attachment` tool to save an attachment into a configured directory (`ASANA_DOWNLOAD_DIR`, size limit `ASANA_MAX_DOWNLOAD_MB`)
+
 
 ## [1.8.0] - 2026-03-29
 

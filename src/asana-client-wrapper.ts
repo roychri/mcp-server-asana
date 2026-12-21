@@ -1,4 +1,7 @@
 import Asana from 'asana';
+import { open, mkdir, unlink } from 'fs/promises';
+import os from 'os';
+import path from 'path';
 
 export class AsanaClientWrapper {
   private workspaces: any;
@@ -10,6 +13,7 @@ export class AsanaClientWrapper {
   private customFieldSettings: any;
   private sections: any;
   private userTaskLists: any;
+  private attachments: any;
 
   constructor(token: string) {
     const client = Asana.ApiClient.instance;
@@ -25,6 +29,7 @@ export class AsanaClientWrapper {
     this.customFieldSettings = new Asana.CustomFieldSettingsApi();
     this.sections = new Asana.SectionsApi();
     this.userTaskLists = new Asana.UserTaskListsApi();
+    this.attachments = new Asana.AttachmentsApi();
   }
 
   async listWorkspaces(opts: any = {}) {
@@ -501,4 +506,130 @@ export class AsanaClientWrapper {
     const response = await this.projects.updateProject(body, projectId, options);
     return response.data;
   }
+
+  async getAttachmentsForObject(parentId: string, opts: any = {}) {
+    const options = {
+      opt_fields: opts.opt_fields || 'name,resource_subtype,host,size,created_at,download_url,view_url,permanent_url'
+    };
+    const response = await this.attachments.getAttachmentsForObject(parentId, options);
+    return response.data;
+  }
+
+  /**
+   * Download an attachment's file into downloadDir.
+   *
+   * Safety measures, because the file name comes from Asana (and so from
+   * anyone who can attach a file to a task you can see):
+   * - the destination directory is fixed by server config, never by the caller;
+   * - the file name is reduced to a single safe path component, so it cannot
+   *   escape downloadDir;
+   * - existing files are never overwritten (a numbered suffix is added);
+   * - only https URLs are fetched, and the Asana token is NOT sent with the
+   *   request (download_url is a short-lived pre-signed URL);
+   * - downloads larger than maxBytes are aborted and the partial file removed.
+   */
+  async downloadAttachment(attachmentId: string, downloadDir: string, maxBytes: number) {
+    const response = await this.attachments.getAttachment(attachmentId, {
+      opt_fields: 'name,resource_subtype,host,size,download_url,view_url,permanent_url'
+    });
+    const attachment = response.data;
+
+    if (!attachment.download_url) {
+      return {
+        downloaded: false,
+        reason: `This attachment is hosted by "${attachment.host}" and has no Asana download URL; open it via view_url instead.`,
+        attachment_gid: attachmentId,
+        name: attachment.name,
+        host: attachment.host,
+        view_url: attachment.view_url,
+        permanent_url: attachment.permanent_url,
+      };
+    }
+
+    const url = new URL(attachment.download_url);
+    if (url.protocol !== 'https:') {
+      throw new Error(`Refusing to download attachment over non-HTTPS URL (${url.protocol})`);
+    }
+    if (typeof attachment.size === 'number' && attachment.size > maxBytes) {
+      throw new Error(`Attachment is ${attachment.size} bytes, larger than the ${maxBytes}-byte limit (ASANA_MAX_DOWNLOAD_MB)`);
+    }
+
+    const dir = path.resolve(downloadDir);
+    await mkdir(dir, { recursive: true });
+
+    const res = await fetch(url, { signal: AbortSignal.timeout(5 * 60 * 1000) });
+    if (!res.ok || !res.body) {
+      throw new Error(`Failed to download attachment: HTTP ${res.status}`);
+    }
+    const declaredLength = Number(res.headers.get('content-length'));
+    if (declaredLength > maxBytes) {
+      throw new Error(`Attachment is ${declaredLength} bytes, larger than the ${maxBytes}-byte limit (ASANA_MAX_DOWNLOAD_MB)`);
+    }
+
+    const { handle, filePath } = await openUniqueFile(dir, safeFileName(attachment.name, attachmentId));
+    let bytes = 0;
+    let complete = false;
+    try {
+      for await (const chunk of res.body as unknown as AsyncIterable<Uint8Array>) {
+        bytes += chunk.length;
+        if (bytes > maxBytes) {
+          throw new Error(`Download exceeded the ${maxBytes}-byte limit (ASANA_MAX_DOWNLOAD_MB); partial file removed`);
+        }
+        await handle.write(chunk);
+      }
+      complete = true;
+    } finally {
+      await handle.close();
+      if (!complete) await unlink(filePath).catch(() => {});
+    }
+
+    return {
+      downloaded: true,
+      attachment_gid: attachmentId,
+      name: attachment.name,
+      file_path: filePath,
+      bytes,
+      content_type: res.headers.get('content-type'),
+    };
+  }
+}
+
+/** Expand a leading ~ in a configured path. */
+export function expandHome(p: string): string {
+  if (p === '~') return os.homedir();
+  if (p.startsWith('~/')) return path.join(os.homedir(), p.slice(2));
+  return p;
+}
+
+/** Reduce an untrusted attachment name to one safe file name component. */
+export function safeFileName(name: unknown, fallbackId: string): string {
+  let n = String(name ?? '')
+    .replace(/[\x00-\x1f\x7f]/g, '')   // control characters
+    .replace(/[\/\\<>:"|?*]/g, '_')   // path separators and characters invalid on Windows
+    .trim()
+    .replace(/^\.+/, (dots) => '_'.repeat(dots.length)); // no "..", no hidden files
+  if (n.length > 200) {
+    const ext = path.extname(n).slice(0, 20);
+    n = n.slice(0, 200 - ext.length) + ext;
+  }
+  return n || `attachment-${fallbackId}`;
+}
+
+/** Create a new file in dir, adding " (1)", " (2)"... rather than overwriting. */
+async function openUniqueFile(dir: string, fileName: string) {
+  const ext = path.extname(fileName);
+  const base = fileName.slice(0, fileName.length - ext.length);
+  for (let i = 0; i < 1000; i++) {
+    const candidate = path.join(dir, i === 0 ? fileName : `${base} (${i})${ext}`);
+    if (path.dirname(candidate) !== dir) {
+      throw new Error('Unsafe attachment file name');
+    }
+    try {
+      const handle = await open(candidate, 'wx');
+      return { handle, filePath: candidate };
+    } catch (err: any) {
+      if (err?.code !== 'EEXIST') throw err;
+    }
+  }
+  throw new Error(`Could not find a free file name for ${fileName} in ${dir}`);
 }
