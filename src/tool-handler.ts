@@ -703,8 +703,8 @@ export function tool_handler(asanaClient: AsanaClientWrapper): (request: CallToo
         }
 
         case "asana_get_attachments_for_object": {
-          const { parent_gid, ...opts } = args;
-          const response = await asanaClient.getAttachmentsForObject(parent_gid, opts);
+          const { parent, ...opts } = args;
+          const response = await asanaClient.getAttachmentsForObject(parent, opts);
           return {
             content: [{ type: "text", text: JSON.stringify(response) }],
           };

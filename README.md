@@ -397,7 +397,7 @@ Another example:
 35. `asana_get_attachments_for_object`
     * List the attachments on a task, project or project brief
     * Required input:
-        * parent_gid (string): The GID of the task, project or project brief
+        * parent (string): The GID of the task, project or project brief
     * Optional input:
         * opt_fields (string): Comma-separated list of optional fields to include
     * Returns: List of attachments with GID, name, size, host and URLs

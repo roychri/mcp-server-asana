@@ -6,7 +6,7 @@ export const getAttachmentsForObjectTool: Tool = {
   inputSchema: {
     type: "object",
     properties: {
-      parent_gid: {
+      parent: {
         type: "string",
         description: "The GID of the task, project or project brief whose attachments to list"
       },
@@ -15,7 +15,7 @@ export const getAttachmentsForObjectTool: Tool = {
         description: "Comma-separated list of optional fields to include (default: name,resource_subtype,host,size,created_at,download_url,view_url,permanent_url)"
       }
     },
-    required: ["parent_gid"]
+    required: ["parent"]
   }
 };
 
